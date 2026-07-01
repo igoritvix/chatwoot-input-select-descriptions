@@ -66,7 +66,12 @@ class Whatsapp::Providers::BaseService
   def create_rows(items)
     rows = []
     items.each do |item|
-      row = { 'id' => item['value'], 'title' => item['title'] }
+      row = {
+        'id' => item['value'] || item[:value],
+        'title' => item['title'] || item[:title]
+      }
+      description = item['description'] || item[:description]
+      row['description'] = description if description.present?
       rows << row
     end
     rows
