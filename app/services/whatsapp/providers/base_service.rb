@@ -88,7 +88,7 @@ class Whatsapp::Providers::BaseService
   end
 
   def create_payload_based_on_items(message)
-    if message.content_attributes['items'].length <= 3
+    if message.content_attributes['items'].length <= 3 && message.content_attributes['sections'].blank?
       create_button_payload(message)
     else
       create_list_payload(message)
@@ -102,10 +102,12 @@ class Whatsapp::Providers::BaseService
   end
 
   def create_list_payload(message)
-    rows = create_rows(message.content_attributes['items'])
-    section1 = { 'rows' => rows }
-    sections = [section1]
-    json_hash = { :button => I18n.t('conversations.messages.whatsapp.list_button_label'), 'sections' => sections }
-    create_payload('list', message.outgoing_content, JSON.generate(json_hash))
+    sections = message.content_attributes['sections'].presence
+    action = {
+      button: I18n.t('conversations.messages.whatsapp.list_button_label'),
+      sections: sections || [{ rows: create_rows(message.content_attributes['items']) }]
+    }
+    # Keep v4.15.1's serialized action for existing flat lists.
+    create_payload('list', message.outgoing_content, sections ? action : JSON.generate(action))
   end
 end

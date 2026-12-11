@@ -158,6 +158,22 @@ describe Whatsapp::Providers::WhatsappCloudService do
         expect(service.send_message('+123456789', message)).to eq 'message_id'
       end
 
+      it 'sends named sections as a list even when there are only two choices' do
+        items = [{ title: 'Balance', value: 'balance', description: 'View your balance' }, { title: 'Contact', value: 'contact' }]
+        sections = [
+          { title: 'Billing', rows: [{ id: 'balance', title: 'Balance', description: 'View your balance' }] },
+          { title: 'Help', rows: [{ id: 'contact', title: 'Contact' }] }
+        ]
+        message = create(:message, inbox: whatsapp_channel.inbox, message_type: :outgoing, content: 'Choose',
+                                   content_type: 'input_select', content_attributes: { items: items, sections: sections })
+        action = { button: I18n.t('conversations.messages.whatsapp.list_button_label'), sections: sections }
+        stub_request(:post, 'https://graph.facebook.com/v13.0/123456789/messages')
+          .with(body: hash_including(interactive: { type: 'list', body: { text: 'Choose' }, action: action }))
+          .to_return(status: 200, body: whatsapp_response.to_json, headers: response_headers)
+
+        expect(service.send_message('+123456789', message)).to eq 'message_id'
+      end
+
       it 'calls message endpoints with list payload when number of items is greater than 3' do
         items = [
           { title: 'Burito', value: 'Burito', description: 'A tortilla wrap with fillings' },

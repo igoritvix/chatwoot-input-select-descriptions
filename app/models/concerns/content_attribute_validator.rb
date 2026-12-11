@@ -5,11 +5,31 @@ class ContentAttributeValidator < ActiveModel::Validator
   ALLOWED_FORM_ITEM_KEYS = [:type, :placeholder, :label, :name, :options, :default, :required, :pattern, :title, :pattern_error].freeze
   ALLOWED_ARTICLE_KEYS = [:title, :description, :link].freeze
 
+  WHATSAPP_SECTIONS_SCHEMA = JSONSchemer.schema({
+    type: 'array', minItems: 1, maxItems: 10,
+    items: {
+      type: 'object', required: %w[title rows], additionalProperties: false,
+      properties: {
+        title: { type: 'string', pattern: '\S', maxLength: 24 },
+        rows: {
+          type: 'array', minItems: 1, maxItems: 10,
+          items: {
+            type: 'object', required: %w[id title], additionalProperties: false,
+            properties: {
+              id: { type: 'string', pattern: '\S', maxLength: 200 },
+              title: { type: 'string', pattern: '\S', maxLength: 24 },
+              description: { type: 'string', maxLength: 72 }
+            }
+          }
+        }
+      }
+    }
+  }.to_json)
+
   def validate(record)
     case record.content_type
     when 'input_select'
-      validate_items!(record)
-      validate_item_attributes!(record, ALLOWED_SELECT_ITEM_KEYS)
+      validate_select!(record)
     when 'cards'
       validate_items!(record)
       validate_item_attributes!(record, ALLOWED_CARD_ITEM_KEYS)
@@ -24,6 +44,31 @@ class ContentAttributeValidator < ActiveModel::Validator
   end
 
   private
+
+  def validate_select!(record)
+    sections = record.content_attributes['sections']
+    return validate_sections!(record, sections) if !sections.nil? && sections != [] && record.inbox&.whatsapp?
+
+    validate_items!(record)
+    validate_item_attributes!(record, ALLOWED_SELECT_ITEM_KEYS)
+  end
+
+  def validate_sections!(record, sections)
+    error = WHATSAPP_SECTIONS_SCHEMA.validate(sections).first
+    return record.errors.add(:content_attributes, "invalid WhatsApp list at /sections#{error['data_pointer']} (#{error['type']})") if error
+
+    rows = sections.flat_map { |section| section['rows'] }
+    return record.errors.add(:content_attributes, 'WhatsApp lists allow at most 10 rows across all sections') if rows.size > 10
+    return record.errors.add(:content_attributes, 'WhatsApp list row IDs must be unique') if rows.pluck('id').uniq.size != rows.size
+    return if section_rows_match_items?(rows, record.items)
+
+    record.errors.add(:content_attributes, 'section rows must match the select items by value, title, and description')
+  end
+
+  def section_rows_match_items?(rows, items)
+    section_items = rows.map { |row| row.except('id').merge('value' => row['id']) }
+    items.is_a?(Array) && section_items.tally == items.tally
+  end
 
   def validate_items!(record)
     record.errors.add(:content_attributes, 'At least one item is required.') if record.items.blank?
